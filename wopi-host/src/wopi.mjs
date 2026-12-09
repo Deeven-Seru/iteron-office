@@ -163,22 +163,45 @@ export function createWopiHandler(options) {
     return { claims, url, accessToken };
   }
 
+  async function checkDbAccess(file, claims, requiredPerm = 'read') {
+    if (repo.canUserAccess) {
+      const ok = await repo.canUserAccess({
+        fileId: file.fileId, claims, file, requiredPerm,
+      });
+      if (!ok) throw new HttpError(403, 'no access');
+    } else if (file.tenantId !== claims.tenant) {
+      throw new HttpError(403, 'no access');
+    }
+  }
+
+  async function authorize(file, claims, requiredPerm) {
+    if (!hasPerm(claims, requiredPerm)) throw new HttpError(403, `missing permission: ${requiredPerm}`);
+    await checkDbAccess(file, claims, requiredPerm);
+  }
+
   async function loadFileForClaims(fileId, claims) {
     const file = await repo.getFile(fileId);
     if (!file) throw new HttpError(404, 'file not found');
-    // Tenant + permission checks. Real deployments also check current
-    // per-tenant policy and sharing grants here.
-    if (file.tenantId !== claims.tenant) throw new HttpError(403, 'no access');
-    if (repo.canUserAccess) {
-      const ok = await repo.canUserAccess({ fileId, claims, file });
-      if (!ok) throw new HttpError(403, 'no access');
-    }
+    await checkDbAccess(file, claims, 'read');
     return file;
+  }
+
+  async function canDo(file, claims, requiredPerm) {
+    if (!file.deletedAt && hasPerm(claims, requiredPerm)) {
+      try { await checkDbAccess(file, claims, requiredPerm); return true; }
+      catch { /* denied */ }
+    }
+    return false;
   }
 
   // ---- CheckFileInfo -----------------------------------------------------
   async function checkFileInfo(fileId, claims, file) {
-    const canWrite = hasPerm(claims, 'write') && !file.deletedAt;
+    const [canWrite, canRename, canDelete, canWriteRelative] = await Promise.all([
+      canDo(file, claims, 'write'),
+      canDo(file, claims, 'rename'),
+      canDo(file, claims, 'delete'),
+      canDo(file, claims, 'write_relative'),
+    ]);
     const info = {
       BaseFileName: file.name,
       Size: file.size,
@@ -187,17 +210,17 @@ export function createWopiHandler(options) {
       UserId: claims.sub,
       UserFriendlyName: claims.name || claims.sub,
       UserCanWrite: canWrite,
-      UserCanRename: hasPerm(claims, 'rename'),
-      UserCanNotWriteRelative: !hasPerm(claims, 'write_relative'),
+      UserCanRename: canRename,
+      UserCanNotWriteRelative: !canWriteRelative,
       SupportsUpdate: true,
       SupportsLocks: true,
-      SupportsRename: hasPerm(claims, 'rename'),
-      SupportsDeleteFile: hasPerm(claims, 'delete'),
+      SupportsRename: true,
+      SupportsDeleteFile: canDelete,
       SupportsUserInfo: true,
       PostMessageOrigin: postMessageOrigin,
       LastModifiedTime: file.updatedAt,
       access_token_ttl: typeof claims.exp === 'number' ? claims.exp * 1000 : now() + 15 * 60_000,
-      DisableCopy: !hasPerm(claims, 'read') ? true : Boolean(claims.no_copy),
+      DisableCopy: Boolean(claims.no_copy),
       DisablePrint: Boolean(claims.no_print),
       HidePrintOption: Boolean(claims.no_print),
       DisableExport: Boolean(claims.no_export),
@@ -261,7 +284,7 @@ export function createWopiHandler(options) {
 
   // ---- PutFile -----------------------------------------------------------
   async function putFile(fileId, claims, file, req, body) {
-    if (!hasPerm(claims, 'write')) throw new HttpError(403, 'not writable');
+    await authorize(file, claims, 'write');
 
     const override = header(req, 'x-wopi-override').toUpperCase();
     if (override !== 'PUT') throw new HttpError(400, 'X-WOPI-Override: PUT required');
@@ -369,7 +392,7 @@ export function createWopiHandler(options) {
 
   // ---- Rename ------------------------------------------------------------
   async function renameFile(fileId, claims, req, file) {
-    if (!hasPerm(claims, 'rename')) throw new HttpError(403, 'rename not permitted');
+    await authorize(file, claims, 'rename');
     const currentLock = await repo.getLock(fileId);
     if (currentLock?.lockId) {
       const provided = header(req, 'x-wopi-lock');
@@ -395,7 +418,7 @@ export function createWopiHandler(options) {
         body: Buffer.alloc(0),
       };
     }
-    const updated = await repo.rename({ fileId, tenantId: claims.tenant, requestedName: clean });
+    const updated = await repo.rename({ fileId, tenantId: file.tenantId, requestedName: clean });
     if (!updated) throw new HttpError(404, 'file not found');
     await repo.audit?.({ type: 'file.rename', fileId, userId: claims.sub, name: clean });
 
@@ -412,11 +435,11 @@ export function createWopiHandler(options) {
   }
 
   // ---- Delete ------------------------------------------------------------
-  async function deleteFile(fileId, claims) {
-    if (!hasPerm(claims, 'delete')) throw new HttpError(403, 'delete not permitted');
+  async function deleteFile(fileId, claims, file) {
+    await authorize(file, claims, 'delete');
     const currentLock = await repo.getLock(fileId);
     if (currentLock?.lockId) return lockFailure(currentLock.lockId, 'locked');
-    const ok = await repo.softDelete({ fileId, tenantId: claims.tenant });
+    const ok = await repo.softDelete({ fileId, tenantId: file.tenantId });
     if (!ok) throw new HttpError(404, 'file not found');
     await repo.audit?.({ type: 'file.delete', fileId, userId: claims.sub });
     return { status: 200, headers: {}, body: Buffer.alloc(0) };
@@ -424,7 +447,7 @@ export function createWopiHandler(options) {
 
   // ---- PutRelative -------------------------------------------------------
   async function putRelative(fileId, claims, req, body, file) {
-    if (!hasPerm(claims, 'write_relative')) throw new HttpError(403, 'PutRelative not permitted');
+    await authorize(file, claims, 'write_relative');
     if (body.length > maxFileSize) throw new HttpError(413, 'file too large');
 
     const relativeTarget = header(req, 'x-wopi-relativetarget');
@@ -532,14 +555,18 @@ export function createWopiHandler(options) {
           const override = header(req, 'x-wopi-override').toUpperCase();
           switch (override) {
             case 'LOCK':
+              await authorize(file, claims, 'write');
+              return await lockOp(fileId, claims, req, override);
             case 'UNLOCK':
             case 'REFRESH_LOCK':
+              await authorize(file, claims, 'write');
+              return await lockOp(fileId, claims, req, override);
             case 'GET_LOCK':
               return await lockOp(fileId, claims, req, override);
             case 'RENAME_FILE':
               return await renameFile(fileId, claims, req, file);
             case 'DELETE_FILE':
-              return await deleteFile(fileId, claims);
+              return await deleteFile(fileId, claims, file);
             case 'PUT_RELATIVE':
               return await putRelative(fileId, claims, req, bodyBuf, file);
             case 'PUT':

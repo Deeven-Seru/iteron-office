@@ -16,6 +16,7 @@ import { MemoryRepository, MemoryStorage } from './memory.mjs';
 import { MongoRepository } from './mongo.mjs';
 import { GridFsStorage } from './gridfs.mjs';
 import { LocalFileStorage } from './local-storage.mjs';
+import { checkMongoFileAccess } from './sharing.mjs';
 import { issueFileToken } from './tokens.mjs';
 import { proofKeysFromDiscoveryXml } from './proof.mjs';
 import { DEFAULT_WOPI_PERMS, issueWopiTokenFromClerk } from './clerk-auth.mjs';
@@ -84,6 +85,8 @@ if (MONGODB_URI) {
   await mongoClient.connect();
   repo = new MongoRepository({ client: mongoClient, dbName: MONGODB_DB });
   await repo.ready();
+  const mongoDb = mongoClient.db(MONGODB_DB);
+  repo.canUserAccess = (ctx) => checkMongoFileAccess(mongoDb, ctx);
   persistence = 'mongodb';
 }
 
@@ -204,9 +207,17 @@ const server = http.createServer(async (req, res) => {
 
       const file = await repo.getFile(fileId);
       if (!file) { sendError(res, 404, 'file not found'); return; }
-      if (file.tenantId !== result.identity.tenantId) { sendError(res, 403, 'no access'); return; }
-      // Real deployments check current sharing grants + per-tenant policy here,
-      // not just workspace membership.
+      const accessClaims = { sub: result.identity.userId, tenant: result.identity.tenantId };
+      if (repo.canUserAccess) {
+        const ok = await repo.canUserAccess({ fileId, claims: accessClaims, file, requiredPerm: 'read' });
+        if (!ok) { sendError(res, 403, 'no access'); return; }
+      } else if (file.tenantId !== result.identity.tenantId) {
+        sendError(res, 403, 'no access'); return;
+      }
+      // Permissions inside `result.token` are clamped by our app. The WOPI
+      // layer independently rechecks current sharing grants + per-tenant policy
+      // on every subsequent CheckFileInfo / GetFile / PutFile / lock / rename /
+      // delete / PutRelative request.
 
       const wopiSrc = `${APP_URL}/wopi/files/${encodeURIComponent(fileId)}`;
       const editorUrl = `${EDITOR_URL}/browser/dist/cool.html`
