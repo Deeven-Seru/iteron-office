@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/var/cache/apt \
     apt-get -y install --no-install-recommends \
       ca-certificates curl wget git build-essential libtool pkg-config \
       autoconf automake python3 python3-polib python3-lxml \
-      libcap-dev libpam-dev libzstd-dev libpng-dev libcppunit-dev \
+      libcap-dev libpam-dev libzstd-dev libpng-dev libcppunit-dev libssl-dev \
       fontconfig cpio tzdata findutils nano openssl openssh-client \
       libxcb-shm0 libxcb-render0 libxrender1 libxext6 \
       gperf nasm xsltproc flex bison uuid-dev ninja-build ccache \
