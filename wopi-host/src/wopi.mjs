@@ -307,8 +307,9 @@ export function createWopiHandler(options) {
       expectedVersion: file.version,   // reject if someone saved concurrently
     });
     if (!result || result.conflict) {
-      // Best-effort orphan cleanup; the version was never referenced.
-      if (storage.deletePrefix) await storage.deletePrefix(storageKey);
+      // Leave any just-written object unreferenced; reconciliation can clean it
+      // up. Never delete `storageKey` here: a concurrent winner may reference
+      // the same version key.
       return versionConflict(result?.version ?? file.version, currentLockId);
     }
 

@@ -13,6 +13,9 @@ import { randomBytes } from 'node:crypto';
 
 import { createWopiHandler, HttpError } from './wopi.mjs';
 import { MemoryRepository, MemoryStorage } from './memory.mjs';
+import { MongoRepository } from './mongo.mjs';
+import { GridFsStorage } from './gridfs.mjs';
+import { LocalFileStorage } from './local-storage.mjs';
 import { issueFileToken } from './tokens.mjs';
 import { proofKeysFromDiscoveryXml } from './proof.mjs';
 import { DEFAULT_WOPI_PERMS, issueWopiTokenFromClerk } from './clerk-auth.mjs';
@@ -64,8 +67,38 @@ async function fetchProofKeys() {
 }
 
 // ---- repo + storage --------------------------------------------------------
-const repo = new MemoryRepository();
-const storage = new MemoryStorage();
+let repo = new MemoryRepository();
+let storage = new MemoryStorage();
+let persistence = 'memory';
+let mongoClient = null;
+
+const MONGODB_URI = process.env.MONGODB_URI || '';
+const MONGODB_DB = process.env.MONGODB_DB || 'iteron';
+const STORAGE_DRIVER = process.env.STORAGE_DRIVER || (MONGODB_URI ? 'gridfs' : 'memory');
+
+if (MONGODB_URI) {
+  let MongoClient;
+  try { ({ MongoClient } = await import('mongodb')); }
+  catch { throw new Error('MONGODB_URI requires `npm i mongodb`.'); }
+  mongoClient = new MongoClient(MONGODB_URI);
+  await mongoClient.connect();
+  repo = new MongoRepository({ client: mongoClient, dbName: MONGODB_DB });
+  await repo.ready();
+  persistence = 'mongodb';
+}
+
+if (STORAGE_DRIVER === 'gridfs') {
+  if (!mongoClient) throw new Error('STORAGE_DRIVER=gridfs requires MONGODB_URI');
+  storage = new GridFsStorage({
+    client: mongoClient, dbName: MONGODB_DB, bucketName: process.env.GRIDFS_BUCKET || 'documents',
+  });
+  persistence = 'mongodb+gridfs';
+} else if (STORAGE_DRIVER === 'local') {
+  storage = new LocalFileStorage(process.env.LOCAL_STORAGE_ROOT || '/var/lib/iteron-office/documents');
+  persistence = mongoClient ? 'mongodb+local' : 'memory-repo+local';
+} else if (STORAGE_DRIVER !== 'memory') {
+  throw new Error(`Unknown STORAGE_DRIVER: ${STORAGE_DRIVER} (memory|gridfs|local)`);
+}
 
 const handler = createWopiHandler({
   repo,
@@ -247,4 +280,14 @@ server.listen(PORT, () => {
   console.log(`  EDITOR_URL=${EDITOR_URL}`);
   console.log(`  requireProof=${REQUIRE_PROOF}`);
   console.log(`  maxFileSize=${MAX_FILE_SIZE}`);
+  console.log(`  persistence=${persistence}`);
 });
+
+async function shutdown(signal) {
+  console.log(`${signal}; shutting down`);
+  server.close();
+  if (mongoClient) await mongoClient.close().catch(() => {});
+  process.exit(0);
+}
+process.on('SIGTERM', () => { shutdown('SIGTERM'); });
+process.on('SIGINT', () => { shutdown('SIGINT'); });

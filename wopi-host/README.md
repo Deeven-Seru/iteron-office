@@ -178,6 +178,32 @@ postMessage `origin`; `SupportsLocks` stays `true`.
 
 ## Production adapters to add
 
+### Persistence
+
+**Implemented adapters in addition to the in-memory test repo:**
+
+- `MongoRepository` (`mongo.mjs`) — actual MongoDB Atlas tested. Atomic
+  `findOneAndUpdate` version checks; unique file id; locks + expiry; audit;
+  rename/soft-delete. **Unique-name conflicts + hard-delete reconciliation are
+  not complete.**
+- `GridFsStorage` (`gridfs.mjs`) — immutable version blobs in MongoDB GridFS;
+  tested. Works without a separate object store; S3/R2/Blob recommended at
+  scale. Full WOPI round trip tested.
+- `LocalFileStorage` (`local-storage.mjs`) — safe single-replica filesystem
+  storage; tested. Not for multi-replica.
+
+**PostgreSQL remains a production recommendation** if your SQL/team already has
+it. Choose `MONGODB_URI` + `MONGODB_DB`, `STORAGE_DRIVER=gridfs` for MongoDB.
+
+Server auto-selects:
+```text
+MONGODB_URI set                 -> MongoRepository
+STORAGE_DRIVER=gridfs (default) -> GridFsStorage
+STORAGE_DRIVER=local            -> LocalFileStorage
+STORAGE_DRIVER=memory           -> MemoryStorage
+```
+Without `MONGODB_URI`, in-memory remains.
+
 ### PostgreSQL repository (recommended)
 
 ```sql
@@ -213,16 +239,19 @@ CREATE TABLE locks (
 - **Cloudflare D1** possible for single-region; D1 is SQLite, `SELECT FOR UPDATE`
   doesn't apply; use D1 transactions/batch + app-level checks.
 
-### Object storage adapter
+### S3 / R2 / Blob adapters (not implemented yet)
 
 Interface used above: `readVersion`, `writeVersion`, `write`, `read`, `deletePrefix`.
-Object key `tenants/<tenant>/files/<fileId>/<version>`.
+Object key `tenants/<tenant>/files/<fileId>/<version>`. `GridFsStorage` +
+`LocalFileStorage` implement it; MongoDB GridFS may be simplest for the MVP.
 
 - **S3** / **Cloudflare R2** / **MinIO** — S3-compatible `PutObject`, `GetObject`,
   `DeleteObjects`. Stream rather than buffering 100 MB in memory in production.
 - **Azure Blob** — native `@azure/storage-blob`, or Azure Blob S3-compatible API
   where available. Bucket names in Azure are container names; key maps to blob name.
 - Keep public access off; only the WOPI host streams bytes.
+- Concurrent version creation needs object-store reservation + DB reservation
+  reconciliation; Mongo + GridFS relies on WOPI locks + repo version checks.
 
 ### Scanning / hygiene
 
@@ -254,10 +283,16 @@ Marketing + legal is live separately at `https://iteron.deeven.me`.
 
 ## What is intentionally not complete
 
-- Persistence: `MemoryRepository`, `MemoryStorage`. No migrations.
-- Real S3/Blob adapters; no streaming; bodies buffered in memory.
+- **Persistence:** MongoDB + GridFS / local implemented; no migrations; no
+  PostgreSQL adapter yet. In-memory remains for tests.
+- **Object storage:** no S3/R2/Azure adapter; no streaming; WOPI bodies are
+  buffered in memory. GridFS + local work for MVP; scale needs S3/R2/Blob.
+- **Scale correctness:** concurrent creation + object write + DB version
+  reservation needs reconciliation before horizontal scaling; WOPI locks reduce
+  but don't remove this requirement.
 - Real per-tenant auth, user records, sharing, invites, session app; token
-  *issuance* is provided; no `App_TokenExpired` refresh endpoint yet.
+  *issuance* + optional Clerk verification are provided; no `App_TokenExpired`
+  refresh endpoint yet. **Sharing + per-tenant policy checks are stubs.**
 - `PUT_RELATIVE` basic create-copy; not full `SuggestedTarget` UTF-7 negotiation,
   `X-WOPI-OverwriteRelativeTarget`, `X-WOPI-Size`, `X-WOPI-FileConversion`.
 - No `PUT_RELATIVE` `X-WOPI-ValidRelativeTarget` conflict suggestions beyond
@@ -265,8 +300,9 @@ Marketing + legal is live separately at `https://iteron.deeven.me`.
 - No macros scanning; no `CheckFileInfo` extras (`TemplateSaveAs`, `WatermarkText`,
   `UserExtraInfo`, `FileNameMaxLength`, `DownloadAsPostMessage`, `CanOnlyComment`);
   keep `security.enable_macros_execution=false`.
-- No test against a real built `coolwsd` (this box can't build it); proof verified
-  against upstream unit vector + generated keys.
+- No test against a real built `coolwsd`; proof verified against upstream unit
+  vector + generated keys. Full `build-image` editor image passed; runtime not
+  tested against coolwsd.
 - No billing / Stripe / tenant admin / rate limits.
 - `X-WOPI-Timestamp` last-modified check is implemented only behind
   `options.enforceLastModifiedTimestamp` (Collabora uses `X-COOL-WOPI-Timestamp`).

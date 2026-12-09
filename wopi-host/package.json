@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Multi-tenant WOPI host core for Iteron Office \u2014 CheckFileInfo, GetFile, PutFile, locks, rename, delete, PutRelative; verified WOPI proof key; file-scoped tokens. Framework-free; no mandatory runtime dependencies; optional @clerk/backend for Clerk auth.",
+  "description": "Multi-tenant WOPI host core for Iteron Office \u2014 verified WOPI proof key; file-scoped tokens; Clerk + MongoDB + object-storage adapters. Framework-free; optional adapters.",
   "engines": {
     "node": ">=20"
   },
@@ -12,5 +12,9 @@
     "test": "node --test",
     "check": "node --check src/*.mjs"
   },
-  "license": "SEE LICENSE IN ../NOTICES.md"
+  "license": "SEE LICENSE IN ../NOTICES.md",
+  "optionalDependencies": {
+    "@clerk/backend": "^3.37.0",
+    "mongodb": "^7.10.0"
+  }
 }
