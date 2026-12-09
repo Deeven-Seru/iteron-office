@@ -1,0 +1,101 @@
+name: build-image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  brand-audit:
+    name: Brand overlay audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject upstream marks in our overlay
+        run: |
+          if grep -RIn --exclude='*.md' -E 'Collabora|Nextcloud' branding/overlay/ ; then
+            echo "::error::branding/overlay/ contains upstream trademarks; fix before building."
+            exit 1
+          fi
+      - name: Validate brand config is filled in
+        run: |
+          if grep -q '__[A-Z_]*__' brand.config.json ; then
+            echo "::error::brand.config.json still contains placeholders."
+            exit 1
+          fi
+
+  build:
+    name: Build and smoke-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lowercase image name
+        id: repo
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Load pinned inputs
+        run: grep -v '^#' build/pin.env | grep . >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ steps.repo.outputs.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: build/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            SOURCE_REPO=${{ env.SOURCE_REPO }}
+            SOURCE_REF=${{ env.SOURCE_REF }}
+            ENGINE_ASSETS=${{ env.ENGINE_ASSETS }}
+            ENGINE_ASSETS_SHA256=${{ env.ENGINE_ASSETS_SHA256 }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test (discovery + branding)
+        if: github.event_name == 'pull_request'
+        run: |
+          IMAGE=$(echo '${{ steps.meta.outputs.tags }}' | head -n1)
+          docker run -d --name office -p 9980:9980 \
+            -e 'extra_params=--o:ssl.enable=false' "$IMAGE"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9980/hosting/discovery >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:9980/hosting/discovery | grep -q '<wopi-discovery' \
+            || { docker logs office; exit 1; }
+          curl -fsS http://127.0.0.1:9980/browser/dist/branding.js \
+            | grep -q 'brandProductName' \
+            || { docker logs office; exit 1; }
+          docker rm -f office

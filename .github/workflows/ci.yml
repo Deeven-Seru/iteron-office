@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  scaffold:
+    name: Scaffold checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render + syntax + brand checks
+        run: bash scripts/check-scaffold.sh
+      - name: Site checks
+        run: bash scripts/check-site.sh
+
+  wopi-host:
+    name: WOPI host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unit + contract tests
+        working-directory: wopi-host
+        run: node --test
+
+  repo-safety:
+    name: No leaked secrets / upstream packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject known accidental inclusions
+        run: |
+          set -euo pipefail
+          # Never ship Collabora's proprietary branding packages or binaries.
+          if find . -name .git -prune -o \( -iname '*code-brand*' -o -iname '*collabora*brand*.deb' -o -iname '*.deb' -o -iname '*.rpm' \) -print -quit | grep -q .; then
+            echo "::error::proprietary Collabora branding package or binary artifact"; exit 1
+          fi
+          if find . -name .git -prune -o -type d -name 'code-brand' -print -quit | grep -q .; then
+            echo "::error::code-brand directory"; exit 1
+          fi
+          # Obvious secret patterns.
+          if grep -RInIE 'cfat_[A-Za-z0-9]{10,}|-----BEGIN (RSA )?PRIVATE KEY-----' --exclude-dir=.git .; then
+            echo "::error::possible secret committed"; exit 1
+          fi

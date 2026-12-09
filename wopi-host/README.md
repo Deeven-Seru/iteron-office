@@ -1,0 +1,264 @@
+# WOPI host (`@iteron/wopi-host`)
+
+A framework-free, zero-dependency **WOPI host core** for Iteron Office. It implements
+what `coolwsd` needs to open, edit, save and rename documents — and it **verifies
+coolwsd's proof key byte-exactly**. Works on Node 20+.
+
+This is a **first vertical slice**, not a production SaaS. What is done vs what
+remains is at the bottom.
+
+## Run
+
+```bash
+cd wopi-host
+node --test                       # 24 tests, incl. Microsoft's known-good proof vector
+```
+
+```bash
+WOPI_TOKEN_SECRET=$(openssl rand -hex 32) \
+APP_URL=https://app.iteron.deeven.me \
+EDITOR_URL=https://edit.iteron.deeven.me \
+WOPI_REQUIRE_PROOF=true \
+node src/server.mjs
+```
+
+Point `EDITOR_URL` at a real coolwsd, or `WOPI_PROOF_KEYS_JSON` with
+`{"modulus","exponent","oldmodulus","oldexponent"}` (base64, from
+`/hosting/discovery`). With `WOPI_REQUIRE_PROOF=false`, proof checking is off —
+**local testing only**.
+
+### Local demo without coolwsd
+
+```bash
+WOPI_REQUIRE_PROOF=false DEV_SEED=1 WOPI_TOKEN_SECRET=dev \
+APP_URL=http://localhost:3000 EDITOR_URL=http://localhost:9980 \
+node src/server.mjs
+curl 'http://localhost:3000/__dev/token'
+```
+
+The `__dev/token` route is only mounted when `DEV_SEED=1`. It returns a signed
+`editorUrl` for a seeded file. **Never enable in production.**
+
+## API
+
+### Endpoints
+
+| Method | Path | WOPI op |
+|---|---|---|
+| GET | `/wopi/files/:fileId` | CheckFileInfo |
+| GET | `/wopi/files/:fileId/contents` | GetFile (+ `Range`) |
+| POST | `/wopi/files/:fileId/contents` `X-WOPI-Override: PUT` | PutFile |
+| POST | `/wopi/files/:fileId` `X-WOPI-Override: LOCK` | Lock |
+| POST | `...` `UNLOCK` | Unlock |
+| POST | `...` `REFRESH_LOCK` | RefreshLock |
+| POST | `...` `GET_LOCK` | GetLock |
+| POST | `...` `RENAME_FILE` | RenameFile |
+| POST | `...` `DELETE_FILE` | DeleteFile |
+| POST | `...` `PUT_RELATIVE` | PutRelativeFile (basic) |
+| GET | `/healthz` | liveness (no proof/token) |
+
+### Required per request
+
+- `access_token` query parameter (short-lived, **file-scoped**; secret).
+- `X-WOPI-Proof`, `X-WOPI-ProofOld`, `X-WOPI-TimeStamp` (unless proof disabled).
+- `X-WOPI-Override`, `X-WOPI-Lock`, `X-WOPI-RequestedName`, etc. per operation.
+- `X-WOPI-Override: PUT` on PutFile; `X-WOPI-Lock` if locked; `X-WOPI-ItemVersion`
+  for optimistic concurrency (extension we implement; harmless extra).
+
+### CheckFileInfo (subset returned)
+
+`BaseFileName`, `Size`, `Version`, `OwnerId`, `UserId`, `UserFriendlyName`,
+`UserCanWrite`, `UserCanRename`, `UserCanNotWriteRelative`, `SupportsUpdate`,
+`SupportsLocks`, `SupportsRename`, `SupportsDeleteFile`, `SupportsUserInfo`,
+`PostMessageOrigin`, `LastModifiedTime`, `access_token_ttl`, `DisableCopy`,
+`DisablePrint`, `DisableExport`, `HidePrintOption`, `HideExportOption`.
+
+### PutFile rules implemented (Microsoft WOPI + Collabora shape)
+
+1. Proof verified **before** body.
+2. `X-WOPI-Override: PUT`.
+3. If locked: `X-WOPI-Lock` must match → else `409` + current `X-WOPI-Lock`.
+4. If unlocked: succeeds only if current size is `0` (document creation) → else
+   `409`. `X-WOPI-Lock` is `''` when unlocked on `409`.
+5. `X-WOPI-ItemVersion`, if present, must match current `Version`.
+6. Size limit (`MAX_FILE_SIZE_MB`, default 100).
+7. Write a **new immutable version** object; then atomically `version++` with an
+   `expectedVersion` check; return `X-WOPI-ItemVersion`. Old versions are not
+   mutated.
+8. `X-WOPI-LockFailureReason` + `X-WOPI-Lock` on `409`.
+
+### Locks
+
+In-memory now; map `MemoryRepository.acquireLock/releaseLock/refreshLock/getLock`
+to atomic DB operations in production:
+
+```sql
+INSERT ... ON CONFLICT ... WHERE locks.expires_at < now()
+UPDATE locks SET expires_at = now() + interval WHERE lock_id = $1
+```
+
+TTL default 30 min. `X-WOPI-OldLock` supported for lock hand-off.
+
+### Rename
+
+- `X-WOPI-RequestedName` = name **without extension**; extension is preserved.
+- Current extension kept; a sent extension is tolerated; no double extension.
+- `sanitizeFileName()` strips directories + control chars; path separators can
+  never escape a directory. Invalid → `400` + `X-WOPI-InvalidFileNameError`.
+- `X-WOPI-Lock` must match if locked. **FileId / WOPISrc never change.**
+- Response `Name` = new name **without path or extension**.
+- Conflict-with-existing-name is partially scaffolded in `PUT_RELATIVE`;
+  `RenameFile` needs a repo `rename` conflict check before production.
+
+### Tokens
+
+`issueFileToken(...)`. Claims: `iss`, `aud`, `sub`, `tenant`, `file`, `perms`
+(`read`, `write`, `rename`, `delete`, `write_relative`, optional `no_copy`,
+`no_print`, `no_export`, `anonymous`), `jti`, `iat`, `exp`, `name`. `exp`/`nbf`,
+`iss`, `aud`, signature checked; `file` must match `fileId`; `tenant` must still
+match `file.tenantId`; `repo.canUserAccess` hook for real sharing checks.
+**Secret** = `WOPI_TOKEN_SECRET`; use a KMS/secret manager (Azure Key Vault on
+Azure). Short TTL; no token logging; `Referrer-Policy: no-referrer`.
+
+### Proof key verification
+
+Exact reimplementation of `wsd/ProofKey.cpp`. Signed payload:
+
+```
+int32_be(len(access_token)) || access_token
+int32_be(len(uri_upper))    || uri_upper
+int32_be(8)                 || int64_be(dotnet_ticks)
+```
+
+- `uri_upper` = full request URI incl. query, **ASCII-uppercased**.
+- `access_token` raw, not URI-decoded.
+- `X-WOPI-TimeStamp` = .NET ticks (`unix_ms * 10000 + 621355968000000000`).
+- RSA-SHA256, PKCS#1 v1.5, base64. Current **and** old key; `X-WOPI-Proof` /
+  `X-WOPI-ProofOld`; reject timestamps older than `proofMaxAgeMs` (5 min
+  default); retry once after re-fetching discovery on bad signature (rotation).
+- **Proxy correctness:** reconstruct `scheme://host/path?query`. Honour
+  `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Prefix`. Do not re-encode
+  or re-order query params. Confirm public `Host`/scheme match what coolwsd sees.
+- Public key from discovery `<proof-key modulus=... exponent=...>` (base64,
+  big-endian); `value` is a CAPI blob and is not used.
+
+**Passes upstream test vectors:** Microsoft's known-good sample + payload layout +
+own RSA round trip.
+
+## Connecting coolwsd
+
+```bash
+python3 scripts/configure-coolwsd.py \
+  --input  coolwsd.orig.xml --output coolwsd.prod.xml \
+  --server-name https://edit.iteron.deeven.me \
+  --wopi-host   https://app.iteron.deeven.me \
+  --brand       "Iteron Office" \
+  --brand-url   https://iteron.deeven.me --ssl false
+```
+
+`alias_groups mode=groups` trusts **only** `https://app.iteron.deeven.me`.
+Editor URL:
+
+```
+https://edit.iteron.deeven.me/browser/dist/cool.html
+  ?WOPISrc=<urlencoded https://app.iteron.deeven.me/wopi/files/f_...>
+  &access_token=<token>&lang=en&permission=edit
+```
+
+`CheckFileInfo.PostMessageOrigin` must equal the app origin; the app must verify
+postMessage `origin`; `SupportsLocks` stays `true`.
+
+## Production adapters to add
+
+### PostgreSQL repository (recommended)
+
+```sql
+CREATE TABLE files (
+  file_id        text PRIMARY KEY,              -- opaque f_<uuid>; WOPISrc-stable
+  tenant_id      text NOT NULL,
+  owner_id       text NOT NULL,
+  name           text NOT NULL,
+  mime           text NOT NULL DEFAULT 'application/octet-stream',
+  size           bigint NOT NULL DEFAULT 0,
+  version        bigint NOT NULL DEFAULT 0,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     text,
+  deleted_at     timestamptz
+);
+CREATE INDEX files_tenant_idx ON files (tenant_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE locks (
+  file_id    text PRIMARY KEY REFERENCES files(file_id),
+  lock_id    text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+```
+
+- Save: `BEGIN; SELECT ... FOR UPDATE; check lock + version; write object key
+  tenants/<tenant>/files/<fileId>/<version+1>; version++; COMMIT`. Don't hold the
+  DB transaction during the object upload; reconcile orphaned object keys.
+- Every query filters `tenant_id`. `claims.tenant` comes from our issuer, never
+  the client. Real sharing grants replace `check file.tenantId === claims.tenant`.
+- MongoDB possible, but needs atomic `findOneAndUpdate`, unique `(tenant,name)`,
+  lock TTL documents; not a drop-in rename of Postgres queries. 
+- **Cloudflare D1** possible for single-region; D1 is SQLite, `SELECT FOR UPDATE`
+  doesn't apply; use D1 transactions/batch + app-level checks.
+
+### Object storage adapter
+
+Interface used above: `readVersion`, `writeVersion`, `write`, `read`, `deletePrefix`.
+Object key `tenants/<tenant>/files/<fileId>/<version>`.
+
+- **S3** / **Cloudflare R2** / **MinIO** — S3-compatible `PutObject`, `GetObject`,
+  `DeleteObjects`. Stream rather than buffering 100 MB in memory in production.
+- **Azure Blob** — native `@azure/storage-blob`, or Azure Blob S3-compatible API
+  where available. Bucket names in Azure are container names; key maps to blob name.
+- Keep public access off; only the WOPI host streams bytes.
+
+### Scanning / hygiene
+
+Malware scan before first open; extension + real MIME checks; per-tenant size /
+file-type limits; version retention; async hard-delete of soft-deleted files;
+audit events (who/when/version); rate limits; `DownloadAsPostMessage`, watermark,
+comment-only / track-changes roles as needed.
+
+## Azure mapping (when it arrives)
+
+| Layer | Free-if-available Azure | Paid/production |
+|---|---|---|
+| App `app.` | Container Apps + Node; Azure App Service | Container Apps scaled; AKS later |
+| Editor `edit.` | Linux VM **8 GB+ RAM**, 4 cores; cloudflared or public 80/443 | Azure VM + cloudflared; document-affinity LB |
+| DB | Azure Database for PostgreSQL Flexible Server B1MS (32 GB) if promo active; Azure Cosmos DB + Mongo adapter | Postgres Flexible Server HA |
+| Object storage | Blob Storage promo; Cloudflare R2; MinIO on VM | Blob Storage + private + immutable versions |
+| Secrets | Key Vault | Key Vault + managed identity |
+| Images | ACR (promo) or GHCR | ACR + private pulls |
+| Auth | Entra External ID / B2C if available; built-in | Entra ID / OIDC + SSO |
+| Email | Resend/Brevo/Cloudflare routing inbound + provider outbound | Same + verified domain |
+
+Azure **free VM** shown (B2ts/B2ats, ~1 GB RAM for 12 months) is **not enough**
+for coolwsd; use it only for the app or testing. `Azure Container Apps` cannot
+run native coolwsd as a light serverless worker; `edit.` still needs a real VM.
+
+## Site
+
+Marketing + legal is live separately at `https://iteron.deeven.me`. 
+
+## What is intentionally not complete
+
+- Persistence: `MemoryRepository`, `MemoryStorage`. No migrations.
+- Real S3/Blob adapters; no streaming; bodies buffered in memory.
+- Real per-tenant auth, user records, sharing, invites, session app; token
+  *issuance* is provided; no `App_TokenExpired` refresh endpoint yet.
+- `PUT_RELATIVE` basic create-copy; not full `SuggestedTarget` UTF-7 negotiation,
+  `X-WOPI-OverwriteRelativeTarget`, `X-WOPI-Size`, `X-WOPI-FileConversion`.
+- No `PUT_RELATIVE` `X-WOPI-ValidRelativeTarget` conflict suggestions beyond
+  `name-1.ext`; no name-conflict check in `RenameFile`.
+- No macros scanning; no `CheckFileInfo` extras (`TemplateSaveAs`, `WatermarkText`,
+  `UserExtraInfo`, `FileNameMaxLength`, `DownloadAsPostMessage`, `CanOnlyComment`);
+  keep `security.enable_macros_execution=false`.
+- No test against a real built `coolwsd` (this box can't build it); proof verified
+  against upstream unit vector + generated keys.
+- No billing / Stripe / tenant admin / rate limits.
+- `X-WOPI-Timestamp` last-modified check is implemented only behind
+  `options.enforceLastModifiedTimestamp` (Collabora uses `X-COOL-WOPI-Timestamp`).

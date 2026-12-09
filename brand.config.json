@@ -1,0 +1,24 @@
+{
+  "name": "Iteron Office",
+  "legalName": "Iteron",
+  "domain": "iteron.deeven.me",
+  "websiteUrl": "https://iteron.deeven.me",
+  "appHost": "app.iteron.deeven.me",
+  "editorHost": "edit.iteron.deeven.me",
+  "supportUrl": "https://iteron.deeven.me/support",
+  "privacyUrl": "https://iteron.deeven.me/privacy",
+  "termsUrl": "https://iteron.deeven.me/terms",
+  "copyright": "© 2026 Iteron. All rights reserved.",
+  "colors": {
+    "primary": "#FF7A26",
+    "accent": "#FF9E44",
+    "accentDeep": "#F2560D",
+    "dark": "#0E0E10",
+    "surface": "#18191C",
+    "surfaceElevated": "#26272B",
+    "border": "#484A51",
+    "light": "#F4F5F7",
+    "textDark": "#111318",
+    "danger": "#E5484D"
+  }
+}

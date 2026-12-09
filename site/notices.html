@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Third-party notices — Iteron Office</title>
+<meta name="description" content="Open-source components and licences used by Iteron Office.">
+<link rel="canonical" href="https://iteron.deeven.me/notices">
+<meta name="theme-color" content="#0E0E10">
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/" aria-label="Iteron Office home"><img src="/assets/logo-white.svg" alt="Iteron Office" width="176" height="70"></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="/#features">Features</a><a href="/#security">Security</a><a href="/#faq">FAQ</a>
+      <a class="btn btn-small" href="mailto:hello@iteron.deeven.me">Request access</a>
+    </nav>
+    <button class="menu-btn" id="menuBtn" aria-controls="nav" aria-expanded="false" aria-label="Open menu"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main" class="page">
+  <div class="wrap narrow">
+    <a class="back" href="/">← Back to Iteron Office</a>
+    <h1>Third-party notices</h1>
+    <p class="updated">Private beta · updated 9 December 2026</p>
+    <article>
+      <p>Iteron Office stands on open-source work. This page lists the main components and the licences that apply. It is not a substitute for the full licence texts, which ship with the corresponding source.</p>
+
+      <h2>Engine and editor</h2>
+      <ul>
+        <li><b>Collabora Online</b> (<code>coolwsd</code>, browser UI, kit) — Mozilla Public License 2.0. Upstream: <a href="https://www.collaboraonline.com/" rel="noopener">collaboraonline.com</a>.</li>
+        <li><b>LibreOffice / Collabora Office engine</b> — Mozilla Public License 2.0 and GNU Lesser General Public License 3.0, per directory.</li>
+        <li><b>Branding theme</b> — Apache License 2.0; replaced by the Iteron theme.</li>
+      </ul>
+      <p>We build these components from source and publish our modifications. During the private beta, the corresponding source for the image version you are using is available on request from <a href="mailto:legal@iteron.deeven.me">legal@iteron.deeven.me</a>. A public source mirror will be linked here before general availability.</p>
+
+      <h2>Fonts</h2>
+      <ul>
+        <li><b>Inter</b> — SIL Open Font License 1.1.</li>
+        <li><b>JetBrains Mono</b> — SIL Open Font License 1.1.</li>
+      </ul>
+
+      <h2>Service components</h2>
+      <ul>
+        <li><b>Cloudflare</b> — DNS, TLS and edge delivery.</li>
+        <li><b>S3-compatible object storage</b> — document bytes, region chosen at deploy.</li>
+        <li><b>PostgreSQL</b> — metadata, sharing and locks.</li>
+      </ul>
+      <p>Third-party libraries bundled in the editor image (including fonts, dictionaries, templates and icons) carry their own licences. A machine-readable SBOM is produced with each release and is available on request during the beta.</p>
+
+      <h2>Licence texts</h2>
+      <ul>
+        <li><a href="https://www.mozilla.org/MPL/2.0/" rel="noopener">Mozilla Public License 2.0</a></li>
+        <li><a href="https://www.gnu.org/licenses/lgpl-3.0.html" rel="noopener">GNU Lesser General Public License 3.0</a></li>
+        <li><a href="https://www.apache.org/licenses/LICENSE-2.0" rel="noopener">Apache License 2.0</a></li>
+        <li><a href="https://openfontlicense.org/" rel="noopener">SIL Open Font License 1.1</a></li>
+      </ul>
+
+      <h2>Trademarks</h2>
+      <p>Collabora, Collabora Online and Collabora Office are trademarks of Collabora Ltd. LibreOffice is a trademark of The Document Foundation. Microsoft, Word, Excel and PowerPoint are trademarks of Microsoft Corporation. Iteron is not affiliated with or endorsed by any of them. Names are used only to describe compatibility and origin.</p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-bottom">
+    <p>© 2026 Iteron. All rights reserved. Iteron Office is built on the LibreOffice engine.</p>
+    <p><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/notices">Third-party notices</a></p>
+  </div>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>

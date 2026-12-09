@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — Iteron Office</title>
+<meta name="description" content="How Iteron Office handles personal data and documents.">
+<link rel="canonical" href="https://iteron.deeven.me/privacy">
+<meta name="theme-color" content="#0E0E10">
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/" aria-label="Iteron Office home"><img src="/assets/logo-white.svg" alt="Iteron Office" width="176" height="70"></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="/#features">Features</a><a href="/#security">Security</a><a href="/#faq">FAQ</a>
+      <a class="btn btn-small" href="mailto:hello@iteron.deeven.me">Request access</a>
+    </nav>
+    <button class="menu-btn" id="menuBtn" aria-controls="nav" aria-expanded="false" aria-label="Open menu"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main" class="page">
+  <div class="wrap narrow">
+    <a class="back" href="/">← Back to Iteron Office</a>
+    <h1>Privacy policy</h1>
+    <p class="updated">Last updated 9 December 2026 · private beta</p>
+    <article>
+      <p>This policy explains what Iteron collects when you use Iteron Office at <b>iteron.deeven.me</b>, why we collect it, and what you can ask us to do with it. During the private beta we keep the surface small on purpose.</p>
+
+      <h2>1. Who we are</h2>
+      <p>Iteron (“we”) operates Iteron Office. For privacy questions, email <a href="mailto:privacy@iteron.deeven.me">privacy@iteron.deeven.me</a>. Our legal entity details will be published before general availability.</p>
+
+      <h2>2. What we collect</h2>
+      <ul>
+        <li><b>Account data</b> — name, email address and workspace membership.</li>
+        <li><b>Your documents</b> — files you upload or create, their versions, comments and sharing settings.</li>
+        <li><b>Operational logs</b> — IP address, browser and device type, timestamps, and errors. These are used for security and debugging.</li>
+        <li><b>Messages</b> — anything you send to support or sales.</li>
+      </ul>
+      <p>We do not run advertising trackers, and we do not sell personal data.</p>
+
+      <h2>3. Why we use it</h2>
+      <ul>
+        <li>To provide the editor, store your files and sync changes.</li>
+        <li>To authenticate you and protect workspaces from unauthorised access.</li>
+        <li>To diagnose failures and keep the service reliable.</li>
+        <li>To answer your questions and, if you ask, set up a workspace.</li>
+      </ul>
+      <p>Where the GDPR applies, we rely on performance of a contract for the service, legitimate interests for security and reliability, and consent for optional communications.</p>
+
+      <h2>4. Where data lives</h2>
+      <p>Documents are stored in S3-compatible object storage in the region configured for the deployment. We use Cloudflare for DNS, TLS and edge delivery. A current list of subprocessors is available on request during the beta.</p>
+
+      <h2>5. Cookies</h2>
+      <p>We use only essential cookies needed to sign you in and keep a session secure. There are no advertising or cross-site tracking cookies. The public site sets no analytics cookies.</p>
+
+      <h2>6. Retention</h2>
+      <p>Documents remain until you delete them or close your workspace. Operational logs are kept for up to 30 days. Backups roll off within 30 days. Deleted content is removed from active storage immediately and from backups on the normal cycle.</p>
+
+      <h2>7. AI and model training</h2>
+      <p>Your documents are not used to train machine-learning models. Optional AI features, when offered, require a workspace administrator to enable them and use a provider key you supply.</p>
+
+      <h2>8. Your rights</h2>
+      <p>You can ask for a copy of your data, correction, export or deletion by emailing <a href="mailto:privacy@iteron.deeven.me">privacy@iteron.deeven.me</a>. We respond within 30 days. You may also complain to your local data-protection authority.</p>
+
+      <h2>9. Security</h2>
+      <p>Traffic is encrypted in transit, editor sessions use short-lived signed tokens, and documents are isolated per process. No system is perfect; if you find a problem, contact <a href="mailto:security@iteron.deeven.me">security@iteron.deeven.me</a>.</p>
+
+      <h2>10. Children</h2>
+      <p>Iteron Office is a workplace service and is not directed at children under 16.</p>
+
+      <h2>11. Changes</h2>
+      <p>We will update this page as the beta develops and post the new date above. Material changes will be announced to workspace administrators.</p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-bottom">
+    <p>© 2026 Iteron. All rights reserved. Iteron Office is built on the LibreOffice engine.</p>
+    <p><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/notices">Third-party notices</a></p>
+  </div>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>

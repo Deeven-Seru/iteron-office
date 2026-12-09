@@ -1,0 +1,14 @@
+{
+  "name": "@iteron/wopi-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-tenant WOPI host core for Iteron Office — CheckFileInfo, GetFile, PutFile, locks, rename, delete, PutRelative; verified WOPI proof key; file-scoped tokens. Framework-free, no runtime dependencies.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test",
+    "check": "node --check src/*.mjs"
+  },
+  "license": "SEE LICENSE IN ../NOTICES.md"
+}

@@ -1,0 +1,14 @@
+# Local TLS. Requires `--profile tls` and these /etc/hosts entries:
+#   127.0.0.1 edit.localhost app.localhost
+{
+	local_certs
+	skip_install_trust
+}
+
+edit.localhost {
+	reverse_proxy editor:9980
+}
+
+app.localhost {
+	reverse_proxy host.docker.internal:3000
+}

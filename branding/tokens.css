@@ -1,0 +1,48 @@
+/* Iteron design tokens — for the SaaS app and marketing surfaces.
+ * Generated from branding/incoming/palette/palette.md.
+ * The editor theme uses its own Sass; these variables are for our shell.
+ */
+
+:root {
+  --it-primary: #ff7a26;
+  --it-accent-light: #ff9e44;
+  --it-accent-deep: #f2560d;
+  --it-bg: #0e0e10;
+  --it-surface: #18191c;
+  --it-surface-elevated: #26272b;
+  --it-border: #484a51;
+  --it-text: #f4f5f7;
+  --it-text-muted: #a7abb6;
+  --it-text-on-light: #111318;
+  --it-danger: #e5484d;
+
+  --it-gradient-ember: linear-gradient(135deg, #ff9e44 0%, #ff7a26 50%, #f2560d 100%);
+  --it-glow: radial-gradient(circle at 50% 54%, rgba(255, 122, 38, 0.34) 0%, rgba(255, 107, 26, 0.1) 55%, rgba(255, 107, 26, 0) 100%);
+
+  --it-radius-sm: 8px;
+  --it-radius-md: 12px;
+  --it-radius-lg: 20px;
+
+  --it-font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --it-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="light"] {
+  --it-bg: #f7f7f8;
+  --it-surface: #ffffff;
+  --it-surface-elevated: #f0f1f3;
+  --it-border: #d7d9de;
+  --it-text: #111318;
+  --it-text-muted: #5b5e68;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --it-bg: #f7f7f8;
+    --it-surface: #ffffff;
+    --it-surface-elevated: #f0f1f3;
+    --it-border: #d7d9de;
+    --it-text: #111318;
+    --it-text-muted: #5b5e68;
+  }
+}

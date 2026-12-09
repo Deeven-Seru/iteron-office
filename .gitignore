@@ -1,0 +1,25 @@
+# Local secrets / config
+brand.config.local.json
+*.local.json
+.env
+.env.*
+
+# Build outputs
+build/builddir/
+build/instdir/
+*.tar.gz
+
+# Generated production config and keys
+infra/coolwsd/coolwsd.prod.xml
+infra/coolwsd/coolwsd.orig.xml
+infra/coolwsd/proof_key
+infra/coolwsd/proof_key.pub
+
+# Node / Python
+node_modules/
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db

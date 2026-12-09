@@ -1,0 +1,64 @@
+# Production Caddy (alternative to Cloudflare Tunnel)
+#
+#   docker run ... -v ./Caddyfile.prod:/etc/caddy/Caddyfile:ro caddy:2
+#
+# Use this when `edit.iteron.deeven.me` is grey-clouded (DNS only) and Caddy is
+# the public TLS terminator. If you use a Cloudflare Tunnel instead, point the
+# tunnel at the container ports and skip Caddy entirely.
+#
+# Set ADMIN_EMAIL in the environment before starting.
+
+{
+	email {$ADMIN_EMAIL}
+	servers {
+		# Keep large document saves and long WebSocket sessions alive.
+		timeouts {
+			read_body 30m
+			idle 30m
+		}
+	}
+}
+
+# Marketing / landing site.
+iteron.deeven.me {
+	encode zstd gzip
+	root * /srv/site
+	file_server
+}
+
+www.iteron.deeven.me {
+	redir https://iteron.deeven.me{uri} permanent
+}
+
+# WOPI host (our SaaS app). Keep its own cache policy; the app sets its own
+# headers for /wopi.
+app.iteron.deeven.me {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Forwarded-Proto https
+	}
+}
+
+# coolwsd. WebSockets and streaming are handled by Caddy automatically; the
+# important part is not buffering and not timing out mid-session.
+edit.iteron.deeven.me {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:9980 {
+		header_up X-Forwarded-Proto https
+		flush_interval -1
+	}
+	request_body {
+		max_size 2GB
+	}
+	header {
+		# Do not let a proxy or CDN cache authenticated editor traffic.
+		Cache-Control "no-store"
+		-Server
+	}
+}
+
+# Future public API.
+api.iteron.deeven.me {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+}

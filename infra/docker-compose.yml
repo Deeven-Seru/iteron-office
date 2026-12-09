@@ -1,0 +1,101 @@
+name: branded-office
+
+# Local development stack.
+#
+#   docker compose -f infra/docker-compose.yml up
+#
+# The editor is on http://localhost:9980. The WOPI host is not included yet;
+# add it under the `wopi` service once the app exists.
+#
+# For TLS-style local testing:
+#   docker compose -f infra/docker-compose.yml --profile tls up
+# then use https://edit.localhost (add 127.0.0.1 edit.localhost to /etc/hosts).
+
+services:
+  editor:
+    image: ${OFFICE_IMAGE:-branded-office:dev}
+    restart: unless-stopped
+    shm_size: "512mb"
+    environment:
+      # The start script splits this on whitespace.
+      extra_params: >-
+        --o:ssl.enable=false
+        --o:server_name=http://localhost:9980
+        --o:security.enable_macros_execution=false
+        --o:security.enable_metrics_unauthenticated=false
+    ports:
+      - "9980:9980"
+    volumes:
+      - cool_cache:/opt/cool/cache
+      # After generating a config with scripts/configure-coolwsd.py, mount it:
+      # - ./coolwsd/coolwsd.prod.xml:/etc/coolwsd/coolwsd.xml:ro
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: office
+      POSTGRES_PASSWORD: office
+      POSTGRES_DB: office
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U office"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio12345
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # The WOPI host (our SaaS app) goes here when it exists.
+  # wopi:
+  #   build: ../wopi-host
+  #   environment:
+  #     DATABASE_URL: postgres://office:office@postgres:5432/office
+  #     S3_ENDPOINT: http://minio:9000
+  #   ports:
+  #     - "3000:3000"
+  #   depends_on:
+  #     postgres: { condition: service_healthy }
+  #     minio: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2
+    profiles: ["tls"]
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - editor
+
+volumes:
+  pgdata:
+  miniodata:
+  cool_cache:
+  caddy_data:
+  caddy_config:

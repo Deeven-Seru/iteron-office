@@ -1,0 +1,405 @@
+openapi: 3.1.0
+info:
+  title: Brand WOPI Host API
+  version: 0.1.0
+  description: |
+    The subset of the Microsoft WOPI protocol that `coolwsd` requires. Implement
+    every operation here; the editor will not work otherwise. See `WOPI.md` for
+    the proof-key algorithm, token design and security rules.
+
+    This API is server-to-server: it is called by `coolwsd`, not by the browser.
+servers:
+  - url: https://app.iteron.deeven.me
+    description: Our SaaS app / WOPI host
+
+security:
+  - accessToken: []
+
+tags:
+  - name: WOPI
+  - name: ops
+
+paths:
+  /wopi/files/{fileId}:
+    parameters:
+      - $ref: '#/components/parameters/FileId'
+      - $ref: '#/components/parameters/AccessToken'
+      - $ref: '#/components/parameters/WopiProof'
+      - $ref: '#/components/parameters/WopiProofOld'
+      - $ref: '#/components/parameters/WopiTimeStamp'
+    get:
+      operationId: checkFileInfo
+      summary: CheckFileInfo
+      description: Return file metadata and the caller's permissions.
+      responses:
+        '200':
+          description: File info.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckFileInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: fileOperation
+      summary: Lock, unlock, rename, delete or create-relative
+      description: |
+        Dispatched on `X-WOPI-Override`: `LOCK`, `UNLOCK`, `REFRESH_LOCK`,
+        `GET_LOCK`, `RENAME_FILE`, `DELETE_FILE`, `PUT_RELATIVE`.
+      parameters:
+        - $ref: '#/components/parameters/WopiOverride'
+        - $ref: '#/components/parameters/WopiLock'
+        - $ref: '#/components/parameters/WopiOldLock'
+        - $ref: '#/components/parameters/WopiRequestedName'
+        - $ref: '#/components/parameters/WopiSuggestedTarget'
+        - $ref: '#/components/parameters/WopiRelativeTarget'
+        - $ref: '#/components/parameters/WopiItemVersion'
+      responses:
+        '200':
+          description: Operation succeeded.
+          headers:
+            X-WOPI-Lock:
+              $ref: '#/components/headers/XWopiLock'
+            X-WOPI-ItemVersion:
+              $ref: '#/components/headers/XWopiItemVersion'
+            X-WOPI-ValidRelativeTarget:
+              $ref: '#/components/headers/XWopiValidRelativeTarget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Lock or version conflict.
+          headers:
+            X-WOPI-Lock:
+              $ref: '#/components/headers/XWopiLock'
+            X-WOPI-LockFailureReason:
+              $ref: '#/components/headers/XWopiLockFailureReason'
+            X-WOPI-ItemVersion:
+              $ref: '#/components/headers/XWopiItemVersion'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+
+  /wopi/files/{fileId}/contents:
+    parameters:
+      - $ref: '#/components/parameters/FileId'
+      - $ref: '#/components/parameters/AccessToken'
+      - $ref: '#/components/parameters/WopiProof'
+      - $ref: '#/components/parameters/WopiProofOld'
+      - $ref: '#/components/parameters/WopiTimeStamp'
+    get:
+      operationId: getFile
+      summary: GetFile
+      description: Stream the current document bytes.
+      responses:
+        '200':
+          description: Document bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: putFile
+      summary: PutFile
+      description: |
+        Save the full document. `X-WOPI-Override` must be `PUT`. Honour
+        `X-WOPI-ItemVersion` for optimistic concurrency and return the new
+        version in `X-WOPI-ItemVersion`.
+      parameters:
+        - $ref: '#/components/parameters/WopiOverridePut'
+        - $ref: '#/components/parameters/WopiItemVersion'
+        - $ref: '#/components/parameters/WopiLock'
+        - $ref: '#/components/parameters/WopiEditors'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Saved.
+          headers:
+            X-WOPI-ItemVersion:
+              $ref: '#/components/headers/XWopiItemVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Version conflict; client should reload.
+          headers:
+            X-WOPI-ItemVersion:
+              $ref: '#/components/headers/XWopiItemVersion'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+
+  /healthz:
+    get:
+      operationId: health
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Service healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  version:
+                    type: string
+
+components:
+  securitySchemes:
+    accessToken:
+      type: apiKey
+      in: query
+      name: access_token
+      description: |
+        Short-lived, file-scoped token minted by our app. Treat as a secret; do
+        not log it. Also validated against the token claims, not just signature.
+
+  parameters:
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      description: Opaque file identifier; never a storage path.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{8,128}$'
+    AccessToken:
+      name: access_token
+      in: query
+      required: true
+      schema:
+        type: string
+      description: Same token as the security scheme; declared here for clarity.
+    WopiProof:
+      name: X-WOPI-Proof
+      in: header
+      required: true
+      description: base64 RSA-SHA256 signature over the WOPI proof payload.
+      schema:
+        type: string
+    WopiProofOld:
+      name: X-WOPI-ProofOld
+      in: header
+      required: false
+      description: Signature made with the previous proof key during rotation.
+      schema:
+        type: string
+    WopiTimeStamp:
+      name: X-WOPI-TimeStamp
+      in: header
+      required: true
+      description: .NET ticks (100 ns since 0001-01-01Z) used in the proof.
+      schema:
+        type: integer
+        format: int64
+    WopiOverride:
+      name: X-WOPI-Override
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [LOCK, UNLOCK, REFRESH_LOCK, GET_LOCK, RENAME_FILE, DELETE_FILE, PUT_RELATIVE]
+    WopiOverridePut:
+      name: X-WOPI-Override
+      in: header
+      required: true
+      schema:
+        type: string
+        const: PUT
+    WopiEditors:
+      name: X-WOPI-Editors
+      in: header
+      required: false
+      schema:
+        type: string
+        description: Comma-delimited UserId values of contributors to this save.
+    WopiLock:
+      name: X-WOPI-Lock
+      in: header
+      required: false
+      schema:
+        type: string
+    WopiOldLock:
+      name: X-WOPI-OldLock
+      in: header
+      required: false
+      schema:
+        type: string
+    WopiRequestedName:
+      name: X-WOPI-RequestedName
+      in: header
+      required: false
+      schema:
+        type: string
+    WopiSuggestedTarget:
+      name: X-WOPI-SuggestedTarget
+      in: header
+      required: false
+      schema:
+        type: string
+    WopiRelativeTarget:
+      name: X-WOPI-RelativeTarget
+      in: header
+      required: false
+      schema:
+        type: string
+    WopiItemVersion:
+      name: X-WOPI-ItemVersion
+      in: header
+      required: false
+      description: Optimistic-concurrency token; echo the new value on success.
+      schema:
+        type: string
+
+  headers:
+    XWopiLock:
+      description: Current lock identifier.
+      schema:
+        type: string
+    XWopiLockFailureReason:
+      description: Human-readable reason the lock operation failed.
+      schema:
+        type: string
+    XWopiItemVersion:
+      description: Monotonic version of the file after the operation.
+      schema:
+        type: string
+    XWopiValidRelativeTarget:
+      description: The actual name used for a PutRelative operation.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Malformed request or invalid file name.
+      headers:
+        X-WOPI-InvalidFileNameError:
+          schema:
+            type: string
+    Unauthorized:
+      description: Missing, invalid, expired or replayed token/proof.
+    Forbidden:
+      description: Authenticated but not allowed to perform this operation.
+    NotFound:
+      description: Unknown file or tenant.
+    TooLarge:
+      description: File exceeds the tenant's size limit.
+
+  schemas:
+    CheckFileInfo:
+      type: object
+      required: [BaseFileName, Size, Version, UserId, UserCanWrite, SupportsUpdate]
+      additionalProperties: true
+      properties:
+        BaseFileName:
+          type: string
+          description: Display name including extension.
+        Size:
+          type: integer
+          format: int64
+          minimum: 0
+        Version:
+          type: string
+          description: Changes on every save; used by the editor to detect updates.
+        OwnerId:
+          type: string
+        UserId:
+          type: string
+        UserFriendlyName:
+          type: string
+        UserCanWrite:
+          type: boolean
+        UserCanNotWriteRelative:
+          type: boolean
+          default: false
+        SupportsUpdate:
+          type: boolean
+          default: true
+        SupportsLocks:
+          type: boolean
+          default: true
+        SupportsRename:
+          type: boolean
+          default: true
+        SupportsDeleteFile:
+          type: boolean
+          default: true
+        SupportsUserInfo:
+          type: boolean
+          default: true
+        PostMessageOrigin:
+          type: string
+          format: uri
+          description: Origin allowed to exchange postMessage events with the editor.
+        LastModifiedTime:
+          type: string
+          format: date-time
+        access_token_ttl:
+          type: integer
+          format: int64
+          description: Unix epoch milliseconds when the token expires.
+        HidePrintOption:
+          type: boolean
+        DisablePrint:
+          type: boolean
+        HideExportOption:
+          type: boolean
+        DisableExport:
+          type: boolean
+        DisableCopy:
+          type: boolean
+        UserCanOnlyComment:
+          type: boolean
+        UserCanOnlyManageRedlines:
+          type: boolean
+        WatermarkText:
+          type: string
+        IsAnonymousUser:
+          type: boolean
+        UserExtraInfo:
+          type: object
+          additionalProperties: true
+        TemplateSaveAs:
+          type: string
+        TemplateSource:
+          type: string
+        EnableOwnerTermination:
+          type: boolean
+        DownloadAsPostMessage:
+          type: boolean
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
