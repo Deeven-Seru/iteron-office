@@ -36,6 +36,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     BRAND_THEME=CO-theme
 
 RUN --mount=type=cache,target=/var/cache/apt \
+    mkdir -p /var/cache/apt/archives/partial && \
+    rm -f /var/cache/apt/archives/lock /var/cache/apt/archives/partial/* && \
     apt-get update && \
     apt-get -y install --no-install-recommends \
       ca-certificates curl wget git build-essential libtool pkg-config \
