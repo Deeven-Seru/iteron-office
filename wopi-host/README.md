@@ -145,6 +145,14 @@ int32_be(8)                 || int64_be(dotnet_ticks)
 **Passes upstream test vectors:** Microsoft's known-good sample + payload layout +
 own RSA round trip.
 
+## Clerk authentication (optional)
+
+See [`CLERK-AUTH.md`](CLERK-AUTH.md). `src/clerk-auth.mjs` verifies **Clerk**
+sessions (optional `@clerk/backend`), maps `sub` + Clerk `org_id`/`sub` to WOPI
+`sub` + `tenant`, optionally fetches profile, and issues the same short-lived
+file-scoped token used above. `server.mjs` can expose `POST /auth/wopi-token`
+when `AUTH_PROVIDER=clerk`. No Clerk/Twenty source is copied.
+
 ## Connecting coolwsd
 
 ```bash

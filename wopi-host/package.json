@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Multi-tenant WOPI host core for Iteron Office — CheckFileInfo, GetFile, PutFile, locks, rename, delete, PutRelative; verified WOPI proof key; file-scoped tokens. Framework-free, no runtime dependencies.",
-  "engines": { "node": ">=20" },
+  "description": "Multi-tenant WOPI host core for Iteron Office \u2014 CheckFileInfo, GetFile, PutFile, locks, rename, delete, PutRelative; verified WOPI proof key; file-scoped tokens. Framework-free; no mandatory runtime dependencies; optional @clerk/backend for Clerk auth.",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/server.mjs",
     "test": "node --test",

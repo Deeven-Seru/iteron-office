@@ -15,6 +15,7 @@ import { createWopiHandler, HttpError } from './wopi.mjs';
 import { MemoryRepository, MemoryStorage } from './memory.mjs';
 import { issueFileToken } from './tokens.mjs';
 import { proofKeysFromDiscoveryXml } from './proof.mjs';
+import { DEFAULT_WOPI_PERMS, issueWopiTokenFromClerk } from './clerk-auth.mjs';
 
 const PORT = Number(process.env.PORT || 3000);
 const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
@@ -83,6 +84,20 @@ const handler = createWopiHandler({
 // ---- optional dev seed + token endpoint (off in production) -----------------
 const DEV_SEED = process.env.DEV_SEED === '1';
 
+// ---- optional Clerk session auth --------------------------------------------
+const CLERK_AUTH = process.env.AUTH_PROVIDER === 'clerk';
+const CLERK_SECRET_KEY = process.env.CLERK_SECRET_KEY || '';
+const CLERK_JWT_KEY = process.env.CLERK_JWT_KEY || '';
+const CLERK_AUTHORIZED_PARTIES = (process.env.CLERK_AUTHORIZED_PARTIES || APP_URL)
+  .split(',').map((s) => s.trim()).filter(Boolean);
+const CLERK_ISSUER = process.env.CLERK_ISSUER || '';
+const CLERK_AUDIENCE = process.env.CLERK_AUDIENCE || '';
+const CLERK_API_URL = process.env.CLERK_API_URL || '';
+
+if (CLERK_AUTH && !CLERK_SECRET_KEY && !CLERK_JWT_KEY) {
+  console.warn('AUTH_PROVIDER=clerk but no CLERK_SECRET_KEY / CLERK_JWT_KEY set.');
+}
+
 async function readBody(req, maxBytes) {
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > maxBytes) throw new HttpError(413, 'file too large');
@@ -118,6 +133,72 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', APP_URL);
     req.originalUrl = req.url;
     req.protocol = (req.headers['x-forwarded-proto'] || 'http').toString().split(',')[0];
+
+    // Verified Clerk session -> short-lived, file-scoped WOPI token.
+    if (CLERK_AUTH && req.method === 'POST' && url.pathname === '/auth/wopi-token') {
+      const authz = (req.headers.authorization || '').toString();
+      const token = authz.replace(/^Bearer\s+/i, '');
+      if (!token) { sendError(res, 401, 'missing Clerk session token'); return; }
+
+      const rawBody = await readBody(req, 64 * 1024);
+      let input = {};
+      try { input = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : {}; }
+      catch { sendError(res, 400, 'malformed JSON body'); return; }
+
+      const fileId = typeof input.fileId === 'string' ? input.fileId : '';
+      if (!fileId) { sendError(res, 400, 'fileId required'); return; }
+
+      const allowed = new Set(DEFAULT_WOPI_PERMS);
+      const permissions = Array.isArray(input.permissions)
+        ? input.permissions.filter((p) => allowed.has(p))
+        : DEFAULT_WOPI_PERMS;
+
+      const result = await issueWopiTokenFromClerk(token, {
+        secretKey: CLERK_SECRET_KEY,
+        jwtKey: CLERK_JWT_KEY,
+        authorizedParties: CLERK_AUTHORIZED_PARTIES,
+        issuer: CLERK_ISSUER || undefined,
+        audience: CLERK_AUDIENCE || undefined,
+        apiUrl: CLERK_API_URL || undefined,
+        fetchUserProfile: Boolean(CLERK_SECRET_KEY),
+        tokenSecret: TOKEN_SECRET,
+        wopiIssuer: APP_URL,
+        wopiAudience: EDITOR_URL,
+        fileId,
+        permissions,
+        ttlSeconds: Number(process.env.WOPI_TOKEN_TTL_SECONDS || 15 * 60),
+      });
+
+      const file = await repo.getFile(fileId);
+      if (!file) { sendError(res, 404, 'file not found'); return; }
+      if (file.tenantId !== result.identity.tenantId) { sendError(res, 403, 'no access'); return; }
+      // Real deployments check current sharing grants + per-tenant policy here,
+      // not just workspace membership.
+
+      const wopiSrc = `${APP_URL}/wopi/files/${encodeURIComponent(fileId)}`;
+      const editorUrl = `${EDITOR_URL}/browser/dist/cool.html`
+        + `?WOPISrc=${encodeURIComponent(wopiSrc)}`
+        + `&access_token=${encodeURIComponent(result.token)}&lang=en&permission=${
+          permissions.includes('write') ? 'edit' : 'readonly'}`;
+
+      send(res, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        body: Buffer.from(JSON.stringify({
+          access_token: result.token,
+          access_token_ttl: result.claims.exp * 1000,
+          editorUrl,
+          wopiSrc,
+          identity: {
+            userId: result.identity.userId,
+            tenantId: result.identity.tenantId,
+            name: result.identity.name,
+            orgId: result.identity.orgId,
+          },
+        })),
+      });
+      return;
+    }
 
     // Guarded development helper: mint a token for a seeded file.
     if (DEV_SEED && req.method === 'GET' && url.pathname === '/__dev/token') {
