@@ -16,6 +16,7 @@ import { MemoryRepository, MemoryStorage } from './memory.mjs';
 import { MongoRepository } from './mongo.mjs';
 import { GridFsStorage } from './gridfs.mjs';
 import { LocalFileStorage } from './local-storage.mjs';
+import { S3Storage, tencentCosStorage } from './s3.mjs';
 import { checkMongoFileAccess } from './sharing.mjs';
 import { issueFileToken } from './tokens.mjs';
 import { proofKeysFromDiscoveryXml } from './proof.mjs';
@@ -99,8 +100,29 @@ if (STORAGE_DRIVER === 'gridfs') {
 } else if (STORAGE_DRIVER === 'local') {
   storage = new LocalFileStorage(process.env.LOCAL_STORAGE_ROOT || '/var/lib/iteron-office/documents');
   persistence = mongoClient ? 'mongodb+local' : 'memory-repo+local';
+} else if (STORAGE_DRIVER === 's3' || STORAGE_DRIVER === 'cos') {
+  const isCos = STORAGE_DRIVER === 'cos' || process.env.OBJECT_STORAGE_PROVIDER === 'tencent-cos';
+  const region = process.env.S3_REGION || process.env.COS_REGION || (isCos ? 'ap-guangzhou' : 'auto');
+  const bucket = process.env.S3_BUCKET || process.env.COS_BUCKET;
+  if (!bucket) throw new Error('S3_BUCKET / COS_BUCKET required');
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID || process.env.COS_SECRET_ID || process.env.TENCENT_SECRET_ID;
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY || process.env.COS_SECRET_KEY || process.env.TENCENT_SECRET_KEY;
+  const sessionToken = process.env.S3_SESSION_TOKEN || process.env.COS_SESSION_TOKEN;
+  const keyPrefix = process.env.S3_KEY_PREFIX || process.env.COS_KEY_PREFIX || '';
+  if (isCos) {
+    storage = tencentCosStorage({ region, bucket, accessKeyId, secretAccessKey, sessionToken, keyPrefix });
+  } else {
+    storage = new S3Storage({
+      region,
+      bucket,
+      endpoint: process.env.S3_ENDPOINT || process.env.COS_ENDPOINT,
+      accessKeyId, secretAccessKey, sessionToken, keyPrefix,
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
+    });
+  }
+  persistence = `${mongoClient ? 'mongodb' : 'memory-repo'}+${isCos ? 'tencent-cos' : 's3'}`;
 } else if (STORAGE_DRIVER !== 'memory') {
-  throw new Error(`Unknown STORAGE_DRIVER: ${STORAGE_DRIVER} (memory|gridfs|local)`);
+  throw new Error(`Unknown STORAGE_DRIVER: ${STORAGE_DRIVER} (memory|gridfs|local|s3|cos)`);
 }
 
 const handler = createWopiHandler({

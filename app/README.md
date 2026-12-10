@@ -53,7 +53,8 @@ WOPI = `APP_URL`. Pinned production DNS + TLS.
 - `POST /api/editor-token` re-checks current sharing
 - **WOPI rechecks** sharing + role on CheckFileInfo / GetFile / PutFile /
   locks / rename / delete / PutRelative; CheckFileInfo reports current rights
-- Immutable versions in GridFS; atomic `version++` checks in Mongo repo
+- Immutable versions in GridFS **or S3-compatible storage**; atomic `version++`
+  checks in Mongo repo
 - postMessage **`origin` check**; `App_TokenExpired`, `App_Saved`, `File_Rename`,
   `UI_Close`, `Document_Loaded`; `Referrer-Policy: no-referrer`; no-store APIs
 - `/wopi/*` rewrites to `WOPI_HOST_URL`, preserving raw query/proof flow
@@ -64,7 +65,8 @@ WOPI = `APP_URL`. Pinned production DNS + TLS.
 - Clerk invite-by-email + user directory (share requires Clerk **user id**)
 - `Share` conflict/role history, comments moderation, audit UI
 - Name conflicts; hard delete; retention; scanner; quotas; per-tenant policy
-- `PUT_RELATIVE` full contract; S3/R2/Blob; streaming; horizontal concurrency
+- `PUT_RELATIVE` full contract; Azure Blob; streaming; horizontal concurrency;
+  S3 adapter mock-tested but not live-tested
 - Billing; admin console; production ops; observability
 - No test against real coolwsd; editor image built separately
 

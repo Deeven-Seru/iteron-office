@@ -15,6 +15,10 @@
   "license": "SEE LICENSE IN ../NOTICES.md",
   "optionalDependencies": {
     "@clerk/backend": "^3.37.0",
-    "mongodb": "^7.10.0"
+    "mongodb": "^7.10.0",
+    "@aws-sdk/client-s3": "^3.1188.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0"
   }
 }

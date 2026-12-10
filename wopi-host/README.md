@@ -187,10 +187,14 @@ postMessage `origin`; `SupportsLocks` stays `true`.
   rename/soft-delete. **Unique-name conflicts + hard-delete reconciliation are
   not complete.**
 - `GridFsStorage` (`gridfs.mjs`) — immutable version blobs in MongoDB GridFS;
-  tested. Works without a separate object store; S3/R2/Blob recommended at
-  scale. Full WOPI round trip tested.
+  tested. Works without a separate object store. Full WOPI round trip tested.
 - `LocalFileStorage` (`local-storage.mjs`) — safe single-replica filesystem
   storage; tested. Not for multi-replica.
+- `S3Storage` (`s3.mjs`) — S3-compatible `PutObject`, `GetObject`, list +
+  delete, immutable keys, `keyPrefix`, temp/session credentials; injected-client
+  tests. **AWS / Cloudflare R2 / MinIO / Tencent COS S3-compatible**; not yet
+  tested against a live bucket. `tencentCosStorage()` maps Tencent `SecretId` /
+  `SecretKey`, `COS_REGION`, `COS_BUCKET` (incl. `-appid`) + COS S3 endpoint.
 
 **PostgreSQL remains a production recommendation** if your SQL/team already has
 it. Choose `MONGODB_URI` + `MONGODB_DB`, `STORAGE_DRIVER=gridfs` for MongoDB.
@@ -201,8 +205,22 @@ MONGODB_URI set                 -> MongoRepository
 STORAGE_DRIVER=gridfs (default) -> GridFsStorage
 STORAGE_DRIVER=local            -> LocalFileStorage
 STORAGE_DRIVER=memory           -> MemoryStorage
+STORAGE_DRIVER=s3               -> S3Storage
+STORAGE_DRIVER=cos              -> Tencent COS S3-compatible
 ```
-Without `MONGODB_URI`, in-memory remains.
+
+S3-compatible env:
+```text
+S3_ENDPOINT S3_REGION S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY
+S3_SESSION_TOKEN S3_KEY_PREFIX S3_FORCE_PATH_STYLE
+# Tencent COS aliases:
+COS_REGION COS_BUCKET COS_SECRET_ID COS_SECRET_KEY COS_SESSION_TOKEN COS_KEY_PREFIX
+COS_ENDPOINT TENCENT_SECRET_ID TENCENT_SECRET_KEY
+```
+For `STORAGE_DRIVER=cos`, endpoint defaults to
+`https://cos.<COS_REGION>.myqcloud.com`; bucket includes your APP ID; region e.g.
+`ap-singapore`. Without `MONGODB_URI`, in-memory repo remains unless storage
+driver separately selects object storage.
 
 ### PostgreSQL repository (recommended)
 
@@ -239,19 +257,23 @@ CREATE TABLE locks (
 - **Cloudflare D1** possible for single-region; D1 is SQLite, `SELECT FOR UPDATE`
   doesn't apply; use D1 transactions/batch + app-level checks.
 
-### S3 / R2 / Blob adapters (not implemented yet)
+### S3 / R2 / COS + Blob adapters
 
 Interface used above: `readVersion`, `writeVersion`, `write`, `read`, `deletePrefix`.
-Object key `tenants/<tenant>/files/<fileId>/<version>`. `GridFsStorage` +
-`LocalFileStorage` implement it; MongoDB GridFS may be simplest for the MVP.
+Object key `tenants/<tenant>/files/<fileId>/<version>`. `S3Storage` implements
+S3-compatible output; `GridFsStorage` + `LocalFileStorage` implement it too.
 
-- **S3** / **Cloudflare R2** / **MinIO** — S3-compatible `PutObject`, `GetObject`,
-  `DeleteObjects`. Stream rather than buffering 100 MB in memory in production.
+- **S3** / **Cloudflare R2** / **MinIO** / **Tencent COS** — `PutObject`,
+  `GetObject`, `ListObjectsV2`, `DeleteObjects`; immutable version keys.
+  **Cloudflare R2** + COS 50 GB trial are relevant; no live bucket test yet.
+  Requests/traffic can incur charges; check trial exclusions + free quotas.
 - **Azure Blob** — native `@azure/storage-blob`, or Azure Blob S3-compatible API
-  where available. Bucket names in Azure are container names; key maps to blob name.
+  where available; not implemented.
 - Keep public access off; only the WOPI host streams bytes.
+- No streaming yet; bodies buffered in memory; 100 MB default.
 - Concurrent version creation needs object-store reservation + DB reservation
-  reconciliation; Mongo + GridFS relies on WOPI locks + repo version checks.
+  reconciliation; Mongo + GridFS relies on WOPI locks + repo version checks;
+  horizontal scaling is not hardened.
 
 ### Scanning / hygiene
 
@@ -285,8 +307,9 @@ Marketing + legal is live separately at `https://iteron.deeven.me`.
 
 - **Persistence:** MongoDB + GridFS / local implemented; no migrations; no
   PostgreSQL adapter yet. In-memory remains for tests.
-- **Object storage:** no S3/R2/Azure adapter; no streaming; WOPI bodies are
-  buffered in memory. GridFS + local work for MVP; scale needs S3/R2/Blob.
+- **Object storage:** S3-compatible + GridFS + local; no streaming; WOPI bodies
+  buffered in memory. S3 adapter mock-tested, not live-tested. Azure Blob not
+  implemented. Scale needs live testing + concurrency reconciliation.
 - **Scale correctness:** concurrent creation + object write + DB version
   reservation needs reconciliation before horizontal scaling; WOPI locks reduce
   but don't remove this requirement.

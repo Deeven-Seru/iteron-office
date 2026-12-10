@@ -151,7 +151,8 @@ CI, or another secret manager. **Never commit `.env`, proof keys or tokens.**
 - Clerk production keys + domain + callbacks + organizations + verified sender.
 - Mongo Atlas production cluster + DB user + `iteron` + VM egress IP / Private
   Link + backups. `GRIDFS_BUCKET=documents` for MVP.
-- Object storage scale: implement + configure S3/R2/Blob; **not implemented**.
+- Object storage scale: S3-compatible `S3Storage` implemented; choose S3/R2/COS
+  and verify live + concurrency; Azure Blob adapter not implemented.
 - Billing when built: Stripe test + production `pk`, `sk`, `whsec`, price ids.
 - App + editor + Pages public routes; CSP/security headers; `no-referrer`.
 - Backups; secrets rotation; logs without tokens; observability; incident runbook.
